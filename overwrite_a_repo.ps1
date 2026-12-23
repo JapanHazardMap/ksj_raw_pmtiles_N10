@@ -3,6 +3,7 @@
 # First, copy this file to the root directory of each repository located within the `Workspace/publicRepos` directory.
 
 $loggerCandidates = @(
+  (Join-Path $PSScriptRoot "Runtime\bin\lib\ps-logger.ps1"),
   (Join-Path $PSScriptRoot "..\lib\ps-logger.ps1"),
   "C:\Users\aizza\MyProjects\pnpmManagedRT\MyRepos\Closed\TestTopoProject\Runtime\bin\lib\ps-logger.ps1"
 )
@@ -16,19 +17,29 @@ if ($loggerPath) {
 }
 
 Set-Location $PSScriptRoot
-Write-PsLog -Level "INFO" -Message "Overwriting repository history: $PSScriptRoot"
+Write-PsLog -Level "INFO" -Message "Checking repository changes: $PSScriptRoot"
 
-git checkout --orphan temp_clean_branch 2>&1 | Out-Null
 git add -A 2>&1 | Out-Null
-git commit -m "Clean history snapshot" 2>&1 | Out-Null
-git branch -D main 2>&1 | Out-Null
-git branch -m main 2>&1 | Out-Null
+$changes = git status --porcelain
+if ([string]::IsNullOrWhiteSpace(($changes | Out-String))) {
+  Write-PsLog -Level "INFO" -Message "No changes detected. Skipping push: $PSScriptRoot"
+  exit 0
+}
 
-$pushOut = git push --force origin main 2>&1
-if ($LASTEXITCODE -eq 0) {
-  Write-PsLog -Level "INFO" -Message "Force push succeeded: $PSScriptRoot"
+$commitCount = [int](git rev-list --count HEAD 2>$null)
+if ($commitCount -ge 2) {
+  git reset --soft HEAD~1 2>&1 | Out-Null
+  git commit --amend -m "Update snapshot ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))" 2>&1 | Out-Null
+  $pushOut = git push --force-with-lease origin main 2>&1
 } else {
-  Write-PsLog -Level "ERROR" -Message "Force push failed ($PSScriptRoot): $($pushOut | Out-String)"
+  git commit -m "Update snapshot ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))" 2>&1 | Out-Null
+  $pushOut = git push origin main 2>&1
+}
+
+if ($LASTEXITCODE -eq 0) {
+  Write-PsLog -Level "INFO" -Message "Push succeeded: $PSScriptRoot"
+} else {
+  Write-PsLog -Level "ERROR" -Message "Push failed ($PSScriptRoot): $($pushOut | Out-String)"
   exit 1
 }
 
